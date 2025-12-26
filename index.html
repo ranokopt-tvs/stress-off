@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Stress-Off</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg: #0f0f0f;
+            --card: #1a1a1a;
+            --text: #ffffff;
+            --accent: #4CAF50; /* Зеленый для выдоха */
+            --inhale: #FF9800; /* Оранжевый для вдоха */
+            --hold: #FFEB3B;   /* Желтый для задержки */
+        }
+        body {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; background: var(--bg); color: var(--text);
+            font-family: -apple-system, system-ui, sans-serif; margin: 0; overflow: hidden;
+        }
+        .screen { display: none; flex-direction: column; align-items: center; width: 100%; text-align: center; }
+        .active { display: flex; }
+
+        /* Выбор языка */
+        .lang-grid { display: grid; grid-template-columns: 1fr; gap: 15px; margin-top: 30px; }
+        .lang-btn {
+            background: var(--card); border: 1px solid #333; color: white;
+            padding: 20px 40px; border-radius: 15px; cursor: pointer; width: 220px; font-size: 1rem;
+        }
+
+        /* Таймер */
+        #ui-status { font-size: 2rem; font-weight: 300; margin-bottom: 10px; transition: 0.3s; }
+        #counter { font-size: 7rem; font-weight: bold; margin: 10px 0; font-variant-numeric: tabular-nums; }
+        
+        .progress-container { width: 80%; max-width: 350px; height: 6px; background: #222; border-radius: 3px; margin-top: 20px; }
+        #progress-bar { width: 0%; height: 100%; border-radius: 3px; }
+        
+        .menu-btn {
+            background: var(--card); color: white; border: 1px solid #333;
+            padding: 25px; margin: 10px; border-radius: 20px; width: 280px; font-size: 1.2rem;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .menu-btn span { font-size: 0.9rem; color: #888; }
+
+        .stop-btn { 
+            margin-top: 60px; background: none; border: 1px solid #ff5252; 
+            color: #ff5252; padding: 12px 40px; border-radius: 30px; cursor: pointer; 
+        }
+    </style>
+</head>
+<body>
+
+    <div id="lang-screen" class="screen active">
+        <h1 style="font-weight: 300;">Stress-Off</h1>
+        <div class="lang-grid">
+            <button class="lang-btn" onclick="setLanguage('en')">English</button>
+            <button class="lang-btn" onclick="setLanguage('uk')">Українська</button>
+            <button class="lang-btn" onclick="setLanguage('es')">Español</button>
+        </div>
+    </div>
+
+    <div id="menu-screen" class="screen">
+        <h2 id="ui-menu-title" style="font-weight: 300; margin-bottom: 30px;"></h2>
+        <button class="menu-btn" onclick="startPractice(2)">2 <span class="ui-min"></span></button>
+        <button class="menu-btn" onclick="startPractice(4)">4 <span class="ui-min"></span></button>
+        <button class="menu-btn" onclick="startPractice(6)">6 <span class="ui-min"></span></button>
+    </div>
+
+    <div id="app-screen" class="screen">
+        <div id="ui-status"></div>
+        <div id="counter">0</div>
+        <div class="progress-container"><div id="progress-bar"></div></div>
+        <button class="stop-btn" onclick="stopPractice()" id="ui-stop"></button>
+    </div>
+
+    <script>
+        const i18n = {
+            en: { menu: "Duration", min: "minutes", inhale: "Inhale", hold: "Hold", exhale: "Exhale", stop: "Stop" },
+            uk: { menu: "Тривалість", min: "хвилини", inhale: "Вдих", hold: "Затримка", exhale: "Видих", stop: "Зупинити" },
+            es: { menu: "Duración", min: "minutos", inhale: "Inhala", hold: "Mantén", exhale: "Exhala", stop: "Detener" }
+        };
+
+        let lang = 'en';
+        let audioCtx;
+        let isRunning = false;
+
+        function setLanguage(l) {
+            lang = l;
+            document.getElementById('ui-menu-title').innerText = i18n[lang].menu;
+            document.querySelectorAll('.ui-min').forEach(el => el.innerText = i18n[lang].min);
+            document.getElementById('ui-stop').innerText = i18n[lang].stop;
+            
+            document.getElementById('lang-screen').classList.remove('active');
+            document.getElementById('menu-screen').classList.add('active');
+        }
+
+        function playSoftTone(freq, duration) {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.08, audioCtx.currentTime + 0.5);
+            gain.gain.setValueAtTime(0.08, audioCtx.currentTime + duration - 0.5);
+            gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + duration);
+            
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + duration);
+        }
+
+        async function startPractice(m) {
+            isRunning = true;
+            document.getElementById('menu-screen').classList.remove('active');
+            document.getElementById('app-screen').classList.add('active');
+            
+            let endTime = Date.now() + m * 60000;
+            const cycle = [
+                { label: 'inhale', d: 4, c: '#FF9800', f: 330 },
+                { label: 'hold', d: 7, c: '#FFEB3B', f: 440 },
+                { label: 'exhale', d: 8, c: '#4CAF50', f: 220 }
+            ];
+
+            let idx = 0;
+            while (isRunning && Date.now() < endTime) {
+                let step = cycle[idx];
+                document.getElementById('ui-status').innerText = i18n[lang][step.label];
+                document.getElementById('ui-status').style.color = step.c;
+                document.getElementById('progress-bar').style.backgroundColor = step.c;
+                
+                if ("vibrate" in navigator) navigator.vibrate(200);
+                playSoftTone(step.f, step.d);
+
+                const bar = document.getElementById('progress-bar');
+                bar.style.transition = 'none';
+                bar.style.width = '0%';
+                setTimeout(() => { 
+                    if(isRunning) {
+                        bar.style.transition = `width ${step.d}s linear`;
+                        bar.style.width = '100%';
+                    }
+                }, 50);
+
+                for (let i = 1; i <= step.d; i++) {
+                    if (!isRunning) break;
+                    document.getElementById('counter').innerText = i;
+                    await new Promise(r => setTimeout(r, 1000));
+                }
+                idx = (idx + 1) % cycle.length;
+            }
+            if (isRunning) stopPractice();
+        }
+
+        function stopPractice() {
+            isRunning = false;
+            document.getElementById('app-screen').classList.remove('active');
+            document.getElementById('menu-screen').classList.add('active');
+        }
+
+        window.Telegram.WebApp.ready();
+        window.Telegram.WebApp.expand();
+    </script>
+</body>
+</html>
